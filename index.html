@@ -342,6 +342,19 @@
         font-size: 11px;
       }
 
+      .reveal-all-button {
+        margin-left: 0.75rem;
+        font-size: 11px;
+        background-color: #e8f5e9;
+        color: #2e7d32;
+        border: 1px solid #4caf50;
+      }
+
+      .reveal-all-button:hover {
+        background-color: #c8e6c9;
+        color: #1b5e20;
+      }
+
       /* Loading and Error States */
       .loading,
       .error {
@@ -580,7 +593,7 @@
 
         let html = `
           <a href="?" class="back-link">← Back to Data Packs</a>
-          <h2>${packName || "Data Pack"}<button class="reset-pack-button" id="reset-pack-button">Reset Cards</button></h2>
+          <h2>${packName || "Data Pack"}<button class="reveal-all-button" id="reveal-all-button">Reveal All Cards</button><button class="reset-pack-button" id="reset-pack-button">Reset Cards</button></h2>
           <div class="card-grid">
         `;
 
@@ -684,6 +697,46 @@
           });
         }
 
+        // Add click handler to reveal all button
+        const revealAllButton = document.getElementById("reveal-all-button");
+        if (revealAllButton) {
+          revealAllButton.addEventListener("click", (e) => {
+            e.stopPropagation();
+            const params = getQueryParams();
+            if (params.pack) {
+              // Reveal all cards with animation
+              const wrappers = section.querySelectorAll(".card-image-wrapper");
+              wrappers.forEach((wrapper, index) => {
+                const cardId = wrapper.getAttribute("data-card-id");
+                const cardBack = wrapper.querySelector(".card-back");
+                const cardFront = wrapper.querySelector(".card-front");
+                
+                if (cardBack && cardBack.classList.contains("revealed")) {
+                  // Card is not yet revealed
+                  markCardAsRevealed(cardId);
+                  trackPackCard(params.pack, cardId);
+                  
+                  // Stagger the animations
+                  setTimeout(() => {
+                    cardBack.classList.add("flipping-out");
+                    
+                    setTimeout(() => {
+                      cardBack.classList.remove("revealed", "flipping-out");
+                      cardBack.classList.add("hidden");
+                      cardFront.classList.remove("hidden");
+                      cardFront.classList.add("flipping-in", "revealed");
+                      
+                      setTimeout(() => {
+                        cardFront.classList.remove("flipping-in");
+                      }, 1000);
+                    }, 750);
+                  }, index * 100);
+                }
+              });
+            }
+          });
+        }
+
         // Add click handler to reset pack button
         const resetPackButton = document.getElementById("reset-pack-button");
         if (resetPackButton) {
@@ -692,9 +745,36 @@
             const params = getQueryParams();
             if (params.pack) {
               if (confirm("Are you sure you want to reset all cards for this pack? This will hide all revealed cards.")) {
+                // Reset cards with animation instead of page reload
+                const wrappers = section.querySelectorAll(".card-image-wrapper");
+                wrappers.forEach((wrapper, index) => {
+                  const cardId = wrapper.getAttribute("data-card-id");
+                  const cardBack = wrapper.querySelector(".card-back");
+                  const cardFront = wrapper.querySelector(".card-front");
+                  
+                  if (cardFront && cardFront.classList.contains("revealed")) {
+                    // Card is currently revealed, flip it back
+                    
+                    // Stagger the animations
+                    setTimeout(() => {
+                      cardFront.classList.add("flipping-out");
+                      
+                      setTimeout(() => {
+                        cardFront.classList.remove("revealed", "flipping-out");
+                        cardFront.classList.add("hidden");
+                        cardBack.classList.remove("hidden");
+                        cardBack.classList.add("flipping-in", "revealed");
+                        
+                        setTimeout(() => {
+                          cardBack.classList.remove("flipping-in");
+                        }, 1000);
+                      }, 750);
+                    }, index * 100);
+                  }
+                });
+                
+                // Reset the cards in localStorage after all animations start
                 resetPackCards(params.pack);
-                // Reload the page to refresh the cards
-                window.location.reload();
               }
             }
           });
