@@ -55,6 +55,22 @@
         margin-top: calc(var(--spacing) * 2);
       }
 
+      .cache-info {
+        margin-top: 8px;
+        font-size: 11px;
+        color: #999;
+      }
+
+      .clear-cache {
+        color: var(--link-color);
+        cursor: pointer;
+        text-decoration: underline;
+      }
+
+      .clear-cache:hover {
+        opacity: 0.8;
+      }
+
       h1 {
         font-size: 24px;
         font-weight: normal;
@@ -392,10 +408,49 @@
 
     <footer>
       <p>Data from <a href="https://netrunnerdb.com" target="_blank">NetrunnerDB</a></p>
+      <div class="cache-info" id="cache-info"></div>
     </footer>
 
     <script>
       // --- LocalStorage Management ---
+      // --- Cache Functions ---
+      function getCachedData(key) {
+        const cached = localStorage.getItem(key);
+        return cached ? JSON.parse(cached) : null;
+      }
+
+      function setCachedData(key, data) {
+        localStorage.setItem(key, JSON.stringify(data));
+        const timestamp = new Date().toISOString();
+        localStorage.setItem('cacheTimestamp', timestamp);
+        updateCacheInfo();
+      }
+
+      function clearCache() {
+        const keys = ['api_card_sets', 'cacheTimestamp'];
+        Object.keys(localStorage).forEach(key => {
+          if (key.startsWith('api_cards_')) {
+            keys.push(key);
+          }
+        });
+        keys.forEach(key => localStorage.removeItem(key));
+        updateCacheInfo();
+        location.reload();
+      }
+
+      function updateCacheInfo() {
+        const timestamp = localStorage.getItem('cacheTimestamp');
+        const cacheInfoEl = document.getElementById('cache-info');
+        if (cacheInfoEl) {
+          if (timestamp) {
+            const date = new Date(timestamp);
+            cacheInfoEl.innerHTML = `Cache: ${date.toLocaleString()} | <span class="clear-cache" onclick="clearCache()">Clear Cache</span>`;
+          } else {
+            cacheInfoEl.innerHTML = '';
+          }
+        }
+      }
+
       function getRevealedCards() {
         const stored = localStorage.getItem("netrunner_revealed_cards");
         return stored ? JSON.parse(stored) : {};
@@ -458,12 +513,19 @@
 
       // --- Fetch and Display Data Packs ---
       async function fetchDataPacks() {
+        const cacheKey = 'api_card_sets';
+        const cached = getCachedData(cacheKey);
+        if (cached) {
+          return cached;
+        }
+
         try {
           const response = await fetch("https://api-preview.netrunnerdb.com/api/v3/public/card_sets");
           if (!response.ok) {
             throw new Error(`HTTP error! status: ${response.status}`);
           }
           const data = await response.json();
+          setCachedData(cacheKey, data);
           return data;
         } catch (error) {
           console.error("Error fetching data packs:", error);
@@ -563,17 +625,25 @@
       }
 
       async function fetchCards(packId) {
+        const cacheKey = `api_cards_${packId}`;
+        const cached = getCachedData(cacheKey);
+        if (cached) {
+          return cached;
+        }
+
         try {
           const response = await fetch(`https://api-preview.netrunnerdb.com/api/v3/public/cards?filter[card_set_id]=${packId}`);
           if (!response.ok) {
             throw new Error(`HTTP error! status: ${response.status}`);
           }
           const data = await response.json();
-          return data.data.sort((a, b) => {
+          const sorted = data.data.sort((a, b) => {
             const aPrinting = Number(a.attributes.printing_ids[a.attributes.printing_ids.length - 1]) || 0;
             const bPrinting = Number(b.attributes.printing_ids[b.attributes.printing_ids.length - 1]) || 0;
             return aPrinting - bPrinting;
           });
+          setCachedData(cacheKey, sorted);
+          return sorted;
         } catch (error) {
           console.error("Error fetching cards:", error);
           throw error;
@@ -710,22 +780,22 @@
                 const cardId = wrapper.getAttribute("data-card-id");
                 const cardBack = wrapper.querySelector(".card-back");
                 const cardFront = wrapper.querySelector(".card-front");
-                
+
                 if (cardBack && cardBack.classList.contains("revealed")) {
                   // Card is not yet revealed
                   markCardAsRevealed(cardId);
                   trackPackCard(params.pack, cardId);
-                  
+
                   // Stagger the animations
                   setTimeout(() => {
                     cardBack.classList.add("flipping-out");
-                    
+
                     setTimeout(() => {
                       cardBack.classList.remove("revealed", "flipping-out");
                       cardBack.classList.add("hidden");
                       cardFront.classList.remove("hidden");
                       cardFront.classList.add("flipping-in", "revealed");
-                      
+
                       setTimeout(() => {
                         cardFront.classList.remove("flipping-in");
                       }, 1000);
@@ -751,20 +821,20 @@
                   const cardId = wrapper.getAttribute("data-card-id");
                   const cardBack = wrapper.querySelector(".card-back");
                   const cardFront = wrapper.querySelector(".card-front");
-                  
+
                   if (cardFront && cardFront.classList.contains("revealed")) {
                     // Card is currently revealed, flip it back
-                    
+
                     // Stagger the animations
                     setTimeout(() => {
                       cardFront.classList.add("flipping-out");
-                      
+
                       setTimeout(() => {
                         cardFront.classList.remove("revealed", "flipping-out");
                         cardFront.classList.add("hidden");
                         cardBack.classList.remove("hidden");
                         cardBack.classList.add("flipping-in", "revealed");
-                        
+
                         setTimeout(() => {
                           cardBack.classList.remove("flipping-in");
                         }, 1000);
@@ -772,7 +842,7 @@
                     }, index * 100);
                   }
                 });
-                
+
                 // Reset the cards in localStorage after all animations start
                 resetPackCards(params.pack);
               }
@@ -889,11 +959,7 @@
 
       async function fetchPackName(packId) {
         try {
-          const response = await fetch("https://api-preview.netrunnerdb.com/api/v3/public/card_sets");
-          if (!response.ok) {
-            throw new Error(`HTTP error! status: ${response.status}`);
-          }
-          const data = await response.json();
+          const data = await fetchDataPacks();
           const pack = data.data.find((p) => p.id === packId);
           return pack ? pack.attributes.name : null;
         } catch (error) {
@@ -904,6 +970,7 @@
 
       // --- Initialize on Page Load ---
       document.addEventListener("DOMContentLoaded", async () => {
+        updateCacheInfo();
         const params = getQueryParams();
 
         // Check if pack parameter exists
